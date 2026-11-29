@@ -1,4 +1,5 @@
-# Radio Icecast (Ogg Vorbis) : morceaux au hasard émulés par sidplayfp, envoyés au serveur Icecast local.
+# Radio Icecast (Ogg Vorbis) : morceaux au hasard émulés par sidplayfp, envoyés au serveur Icecast (adresse publique :
+# Icecast n'écoute pas sur 127.0.0.1 sur le VPS).
 # Prérequis (root) : dnf install sidplayfp vorbis-tools
 # Mot de passe source d'Icecast dans ~/.icecast_source (une ligne, chmod 600), hors du dépôt.
 # Installation : cp deploy/jukeradio.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now jukeradio
@@ -9,7 +10,7 @@ After=network-online.target
 
 [Service]
 WorkingDirectory=%h/jukebox
-ExecStart=/usr/bin/python3 radio.py --root %h/jukebox/C64Music --host 127.0.0.1 --port 8888 --mount /sid.ogg --quality 10 --password-file %h/.icecast_source --now-playing %h/jukebox/data/now_playing.txt
+ExecStart=/usr/bin/python3 radio.py --root %h/jukebox/C64Music --host boombass.net --port 8888 --mount /sid.ogg --quality 10 --password-file %h/.icecast_source --now-playing %h/jukebox/data/now_playing.txt
 Restart=always
 RestartSec=10
 
