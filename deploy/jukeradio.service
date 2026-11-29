@@ -1,0 +1,47 @@
+# Radio Icecast (Ogg Vorbis) : morceaux au hasard émulés par sidplayfp, envoyés au serveur Icecast local.
+# Prérequis (root) : dnf install sidplayfp vorbis-tools
+# Mot de passe source d'Icecast dans ~/.icecast_source (une ligne, chmod 600), hors du dépôt.
+# Installation : cp deploy/jukeradio.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now jukeradio
+# Journal : journalctl --user -u jukeradio
+[Unit]
+Description=SID Jukebox radio (Icecast)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/jukebox
+ExecStart=/usr/bin/python3 radio.py --root %h/jukebox/C64Music --host 127.0.0.1 --port 8888 --mount /sid.ogg --quality 10 --password-file %h/.icecast_source --now-playing %h/jukebox/data/now_playing.txt
+Restart=always
+RestartSec=10
+
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/jukebox %h/.icecast_source
+BindPaths=%h/jukebox/data
+InaccessiblePaths=-%h/jukebox/data/web_changes.log -%h/jukebox/banned_ips.txt
+PrivateTmp=true
+PrivateDevices=true
+ProtectProc=invisible
+ProcSubset=pid
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+CPUQuota=50%
+MemoryMax=300M
+TasksMax=64
+
+[Install]
+WantedBy=default.target
