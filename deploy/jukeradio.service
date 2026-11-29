@@ -40,7 +40,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 
-CPUQuota=50%
+CPUQuota=100%
 MemoryMax=300M
 TasksMax=64
 
