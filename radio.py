@@ -12,6 +12,7 @@ Exemple : python3 radio.py --root C64Music --host 127.0.0.1 --port 8888 --mount 
 """
 import argparse
 import base64
+import concurrent.futures
 import os
 import socket
 import sqlite3
@@ -168,34 +169,50 @@ def now_playing(args, tune):
     os.replace(tmp, args.now_playing)
 
 
+def prepare(args):
+    """Tire des morceaux jusqu'à en trouver un jouable ; renvoie (morceau, pages) prêt à diffuser."""
+    while True:
+        tune = pick(args.db, args.c64_only)
+        if tune is None:
+            raise SystemExit("base vide")
+        pages = encode(args, tune)
+        if pages is not None:
+            return tune, pages
+        log(f"ignoré (muet ou injouable) : {tune[0]} {tune[1]}")
+
+
 def run(args, password, state):
+    # Le morceau suivant se prépare (tirage, test de silence) pendant que le précédent est diffusé, et la connexion
+    # n'est ouverte qu'une fois le premier morceau prêt : Icecast coupe une source muette au bout de 10 s.
+    if "next" not in state:
+        state["next"] = state["pool"].submit(prepare, args)
+    tune, pages = state["next"].result()
     sock = connect(args, password)
     log(f"connecté à {args.host}:{args.port}{args.mount}")
     state["wait"] = 5
     t0 = time.monotonic()
     base = 0                                         # échantillons des morceaux déjà envoyés
     while True:
-        tune = pick(args.db, args.c64_only)
-        if tune is None:
-            raise SystemExit("base vide")
-        pages = encode(args, tune)
-        if pages is None:
-            log(f"ignoré (muet ou injouable) : {tune[0]} {tune[1]}")
-            continue
+        state["next"] = state["pool"].submit(prepare, args)
         log(f"joue {tune[0]} « {tune[2]} » ({tune[3]}) #{tune[5] or 1}")
         now_playing(args, tune)
         last = 0
-        for page, gran in pages:
-            if gran >= 0:
-                last = gran
-                delay = t0 + (base + gran) / RATE - LEAD - time.monotonic()
-                if delay > 0:
-                    time.sleep(delay)
-            sock.sendall(page)
+        try:
+            for page, gran in pages:
+                if gran >= 0:
+                    last = gran
+                    delay = t0 + (base + gran) / RATE - LEAD - time.monotonic()
+                    if delay > 0:
+                        time.sleep(delay)
+                sock.sendall(page)
+        finally:
+            pages.close()
         base += last
         # Si l'encodage a pris du retard (machine chargée), on recale l'horloge plutôt que d'envoyer en rafale.
         if t0 + base / RATE < time.monotonic():
+            log("retard : le morceau suivant n'était pas prêt à temps")
             t0 = time.monotonic() - base / RATE
+        tune, pages = state["next"].result()
 
 
 def main():
@@ -209,7 +226,7 @@ def main():
     p.add_argument("--quality", type=float, default=4, help="qualité Vorbis oggenc (-1 à 10, 4 ≈ 128 kbit/s)")
     p.add_argument("--max-seconds", type=float, default=600, help="durée maximale d'un morceau")
     p.add_argument("--default-seconds", type=float, default=180, help="durée si la HVSC n'en donne pas")
-    p.add_argument("--silence-check", type=int, default=15, help="secondes analysées pour écarter les morceaux muets")
+    p.add_argument("--silence-check", type=int, default=8, help="secondes analysées pour écarter les morceaux muets")
     p.add_argument("--c64-only", action="store_true", help="seulement les morceaux jouables par le client C64")
     p.add_argument("--now-playing", help="fichier où écrire le morceau en cours (id|titre|auteur|année|chemin|n°)")
     p.add_argument("--name", default="SID Jukebox Radio")
@@ -226,12 +243,15 @@ def main():
     if not password:
         sys.exit("mot de passe source manquant (--password-file ou ICECAST_PASSWORD)")
 
-    state = {"wait": 5}
+    state = {"wait": 5, "pool": concurrent.futures.ThreadPoolExecutor(1)}
     while True:
         try:
             run(args, password, state)
         except OSError as e:
             log(f"erreur : {e} ; nouvel essai dans {state['wait']} s")
+            fut = state.get("next")
+            if fut is not None and fut.done() and fut.exception() is not None:
+                del state["next"]                    # préparation ratée : on retire au prochain essai
             time.sleep(state["wait"])
             state["wait"] = min(state["wait"] * 2, 120)
 
